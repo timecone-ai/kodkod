@@ -57,6 +57,9 @@ public abstract class Tuple  {
      * @return sum({i: [0..arity) | universe.index(atoms[i]) * universe.size^(arity - 1 - i)})
      */
     public abstract int index();
+
+    /** Returns the flattened tuple ID without narrowing to an int. */
+    public long longIndex() { return index(); }
     
     /**
      * Returns the atom at the specified index
@@ -102,7 +105,7 @@ public abstract class Tuple  {
     		if (this==o) return true;
     		else if (o instanceof Tuple) {
             final Tuple t = (Tuple) o;
-            return universe().equals(t.universe()) && arity()==t.arity() && index()==t.index();
+            return universe().equals(t.universe()) && arity()==t.arity() && longIndex()==t.longIndex();
         }
         else return false;   
     }
@@ -113,7 +116,7 @@ public abstract class Tuple  {
      * @return the hashcode for this tuple
      */
     public int hashCode() {
-        return (arity() * 19 + index())^universe().hashCode();
+        return (arity() * 19 + Long.hashCode(longIndex()))^universe().hashCode();
     }
     
     /**

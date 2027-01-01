@@ -97,7 +97,9 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         this.dims = d;
         this.factory = f;
         final Class<?> c0 = s0.getClass(), c1 = s1.getClass();
-        if (c0!=c1 || c0==RangeSequence.class)
+        if (d.longCapacity() > Integer.MAX_VALUE)
+            this.cells = new WideSequence<>();
+        else if (c0!=c1 || c0==RangeSequence.class)
             this.cells = new RangeSequence<BooleanValue>();
         else if (c0==HomogenousSequence.class)
             this.cells = new HomogenousSequence<BooleanValue>(TRUE, Ints.bestSet(d.capacity())); 
@@ -135,7 +137,9 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
             cId |= c==h ? 1 : c==t ? 2 : 4;
         }
         
-        switch(cId) { 
+        if (d.longCapacity() > Integer.MAX_VALUE)
+            this.cells = new WideSequence<>();
+        else switch(cId) {
         case 1 : this.cells = new HomogenousSequence<BooleanValue>(TRUE, Ints.bestSet(d.capacity())); break;
         case 2 : this.cells = new TreeSequence<BooleanValue>(); break;
         default : this.cells = new RangeSequence<BooleanValue>(); 
@@ -156,7 +160,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
     BooleanMatrix(Dimensions dims, BooleanFactory factory) {
         this.dims = dims;
         this.factory = factory;
-        this.cells = new RangeSequence<BooleanValue>();
+        this.cells = dims.longCapacity() > Integer.MAX_VALUE ? new WideSequence<>() : new RangeSequence<>();
     }
     
     /**  
@@ -253,6 +257,16 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
     public final IntSet denseIndices() {
         return cells.indices();
     }
+
+    /** Iterates the non-FALSE cell coordinates in ascending order. */
+    public final java.util.PrimitiveIterator.OfLong longIndices() {
+        Iterator<IndexedEntry<BooleanValue>> entries = cells.iterator();
+        return new java.util.PrimitiveIterator.OfLong() {
+            public boolean hasNext() { return entries.hasNext(); }
+            public long nextLong() { return entries.next().longIndex(); }
+        };
+    }
+
     
     /**
      * Return FALSE if value is null; otherwise return value itself.
@@ -266,7 +280,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * Returns the value at the given index, without checking that the index is in bounds.
      * @return this.elements[index]
      */
-    private final BooleanValue fastGet(final int index) {
+    private final BooleanValue fastGet(final long index) {
         return maskNull(cells.get(index));
     }
     
@@ -276,6 +290,10 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * @throws IndexOutOfBoundsException  index < 0 || index >= this.dimensions.capacity
      */
     public final BooleanValue get(final int index) {
+        return get((long) index);
+    }
+
+    public final BooleanValue get(final long index) {
         if (!dims.validate(index)) throw new IndexOutOfBoundsException(index + " is not a valid index.");
         return maskNull(cells.get(index));
     }
@@ -337,9 +355,9 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         final  SparseSequence<BooleanValue> s1 = other.cells;
         if (cells.isEmpty() || s1.isEmpty()) return ret;
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            BooleanValue v1 = s1.get(e0.index());
+            BooleanValue v1 = s1.get(e0.longIndex());
             if (v1!=null)
-                ret.fastSet(e0.index(), factory.and(e0.value(), v1));
+                ret.fastSet(e0.longIndex(), factory.and(e0.value(), v1));
         }
         return ret;
     }
@@ -361,10 +379,10 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         for(IndexedEntry<BooleanValue> cell : cells) {
             final BooleanAccumulator acc = BooleanAccumulator.treeGate(AND, cell.value());
             for(BooleanMatrix other : others) { 
-                if (acc.add(other.fastGet(cell.index()))==BooleanConstant.FALSE)
+                if (acc.add(other.fastGet(cell.longIndex()))==BooleanConstant.FALSE)
                     break;
             }
-            if (!acc.isShortCircuited()) { ret.fastSet(cell.index(), factory.accumulate(acc)); }
+            if (!acc.isShortCircuited()) { ret.fastSet(cell.longIndex(), factory.accumulate(acc)); }
         }
         return ret;
     }
@@ -393,15 +411,15 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         
         final SparseSequence<BooleanValue> retSeq = ret.cells;
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            BooleanValue v1 = other.cells.get(e0.index());
+            BooleanValue v1 = other.cells.get(e0.longIndex());
             if (v1==null)
-                retSeq.put(e0.index(), e0.value());
+                retSeq.put(e0.longIndex(), e0.value());
             else
-                retSeq.put(e0.index(), factory.or(e0.value(), v1));
+                retSeq.put(e0.longIndex(), factory.or(e0.value(), v1));
         }
         for(IndexedEntry<BooleanValue> e1 : other.cells) {
-            if (!cells.containsIndex(e1.index()))
-                retSeq.put(e1.index(), e1.value());
+            if (!cells.containsIndex(e1.longIndex()))
+                retSeq.put(e1.longIndex(), e1.value());
         }
         return ret;
     }
@@ -423,21 +441,21 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         for(IndexedEntry<BooleanValue> cell : cells) {
             final BooleanAccumulator acc = BooleanAccumulator.treeGate(OR, cell.value());
             for(BooleanMatrix other : others) { 
-                if (acc.add(other.fastGet(cell.index()))==BooleanConstant.TRUE)
+                if (acc.add(other.fastGet(cell.longIndex()))==BooleanConstant.TRUE)
                     break;
             }
-            ret.fastSet(cell.index(), factory.accumulate(acc)); 
+            ret.fastSet(cell.longIndex(), factory.accumulate(acc));
         }
         
         for(int i = 0, length = others.length; i < length; i++) { 
             for(IndexedEntry<BooleanValue> cell : others[i].cells) {
-                if (ret.cells.containsIndex(cell.index())) continue;
+                if (ret.cells.containsIndex(cell.longIndex())) continue;
                 final BooleanAccumulator acc = BooleanAccumulator.treeGate(OR, cell.value());
                 for(int j = i+1; j < length; j++) { 
-                    if (acc.add(others[j].fastGet(cell.index()))==BooleanConstant.TRUE)
+                    if (acc.add(others[j].fastGet(cell.longIndex()))==BooleanConstant.TRUE)
                         break;
                 }
-                ret.fastSet(cell.index(), factory.accumulate(acc)); 
+                ret.fastSet(cell.longIndex(), factory.accumulate(acc));
             }
         }
         
@@ -460,13 +478,13 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         
         if (cells.isEmpty() || other.cells.isEmpty()) return ret;
         
-        final int ocap = other.dims.capacity();
+        final long ocap = other.dims.longCapacity();
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            int i = ocap * e0.index();
+            long i = ocap * e0.longIndex();
             for(IndexedEntry<BooleanValue> e1: other.cells) {
                 BooleanValue conjunction = factory.and(e0.value(), e1.value());
                 if (conjunction != FALSE)
-                    ret.cells.put(i + e1.index(), conjunction);
+                    ret.cells.put(i + e1.longIndex(), conjunction);
             }
         }
         
@@ -482,20 +500,20 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * @ensures  updates the itrs and idxs arrays for the next step cross-product computation
      * @return a partial index based on the freshly updated idxs values.
      */
-    private static int nextCross(final BooleanMatrix[] matrices, final IntIterator[] itrs, final int[] idxs, int currentIdx) { 
+    private static long nextCross(final BooleanMatrix[] matrices, final Iterator<IndexedEntry<BooleanValue>>[] itrs, final long[] idxs, long currentIdx) {
     
-        int mult = 1;
+        long mult = 1;
         for(int i = itrs.length-1; i >= 0; i--) {
             if (itrs[i].hasNext()) { 
-                final int old = idxs[i];
-                idxs[i] = itrs[i].next();
+                final long old = idxs[i];
+                idxs[i] = itrs[i].next().longIndex();
                 return currentIdx - mult*old + mult*idxs[i];
             } else {
-                itrs[i] = matrices[i].cells.indices().iterator();
-                final int old = idxs[i];
-                idxs[i] = itrs[i].next();
+                itrs[i] = matrices[i].cells.iterator();
+                final long old = idxs[i];
+                idxs[i] = itrs[i].next().longIndex();
                 currentIdx = currentIdx - mult*old + mult*idxs[i];
-                mult *= matrices[i].dims.capacity();
+                mult *= matrices[i].dims.longCapacity();
             }
         }
         
@@ -510,13 +528,13 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * @ensures  initializes the itrs and idxs arrays for cross-product computation
      * @return a partial index based on the freshly computed idxs values.
      */
-    private static int initCross(final BooleanMatrix[] matrices, final IntIterator[] itrs, final int[] idxs) { 
-        int mult = 1, idx = 0;
+    private static long initCross(final BooleanMatrix[] matrices, final Iterator<IndexedEntry<BooleanValue>>[] itrs, final long[] idxs) {
+        long mult = 1, idx = 0;
         for(int i = matrices.length-1; i >= 0; i--) { 
-            itrs[i] = matrices[i].cells.indices().iterator();
-            idxs[i] = itrs[i].next();
+            itrs[i] = matrices[i].cells.iterator();
+            idxs[i] = itrs[i].next().longIndex();
             idx += mult*idxs[i];
-            mult *= matrices[i].dims.capacity();
+            mult *= matrices[i].dims.longCapacity();
         }
         return idx;
     }
@@ -541,14 +559,15 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         final BooleanMatrix ret = new BooleanMatrix(retDims, this, others);
         if (empty) return ret;
         
-        final IntIterator[] itrs = new IntIterator[others.length];
-        final int[] otherIdxs = new int[others.length];
+        @SuppressWarnings("unchecked")
+        final Iterator<IndexedEntry<BooleanValue>>[] itrs = new Iterator[others.length];
+        final long[] otherIdxs = new long[others.length];
         
-        final int ocap = retDims.capacity() / dims.capacity();
+        final long ocap = retDims.longCapacity() / dims.longCapacity();
         
         for(IndexedEntry<BooleanValue> cell : cells) {
-            final int idx = ocap * cell.index();
-            for(int restIdx = initCross(others, itrs, otherIdxs); restIdx >= 0; restIdx = nextCross(others, itrs, otherIdxs, restIdx)) { 
+            final long idx = ocap * cell.longIndex();
+            for(long restIdx = initCross(others, itrs, otherIdxs); restIdx >= 0; restIdx = nextCross(others, itrs, otherIdxs, restIdx)) {
                 final BooleanAccumulator acc = BooleanAccumulator.treeGate(AND, cell.value());
                 for(int i = others.length-1; i >= 0; i--) {
                     if (acc.add(others[i].fastGet(otherIdxs[i]))==BooleanConstant.FALSE) 
@@ -569,7 +588,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * 
      * @ensures this.elements'[index] = formula
      */
-    private final void fastSet(final int index, final BooleanValue formula) {
+    private final void fastSet(final long index, final BooleanValue formula) {
         if (formula==FALSE) cells.remove(index);
         else cells.put(index,formula);
     }
@@ -593,17 +612,17 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         
         final SparseSequence<BooleanValue> mutableCells = ret.clone().cells;
         final int b = other.dims.dimension(0); 
-        final int c = other.dims.capacity() / b; 
+        final long c = other.dims.longCapacity() / b;
         
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            int i = e0.index();
+            long i = e0.longIndex();
             BooleanValue iVal = e0.value();
-            int rowHead = (i % b)*c, rowTail = rowHead + c - 1;
+            long rowHead = (i % b)*c, rowTail = rowHead + c - 1;
             for(Iterator<IndexedEntry<BooleanValue>> iter1 = other.cells.iterator(rowHead, rowTail); iter1.hasNext();) {
                 IndexedEntry<BooleanValue> e1 = iter1.next();
                 BooleanValue retVal = factory.and(iVal, e1.value());
                 if (retVal != FALSE) {
-                    int k = (i / b)*c + e1.index()%c;
+                    long k = (i / b)*c + e1.longIndex()%c;
                     if (retVal==TRUE) mutableCells.put(k, TRUE);
                     else {
                         BooleanValue kVal = mutableCells.get(k);
@@ -622,9 +641,9 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         // make mutable gates immutable
         for(IndexedEntry<BooleanValue> e : mutableCells) {
             if (e.value()!=TRUE) {
-                ret.fastSet(e.index(), factory.accumulate((BooleanAccumulator) e.value()));
+                ret.fastSet(e.longIndex(), factory.accumulate((BooleanAccumulator) e.value()));
             } else {
-                ret.fastSet(e.index(), TRUE);
+                ret.fastSet(e.longIndex(), TRUE);
             }
         }
         
@@ -644,7 +663,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         checkFactory(this.factory, other.factory); checkDimensions(this.dims, other.dims);
         final BooleanAccumulator a = BooleanAccumulator.treeGate(AND);
         for(IndexedEntry<BooleanValue> e0: cells) {
-            if (a.add(factory.or(e0.value().negation(), other.fastGet(e0.index())))==FALSE)
+            if (a.add(factory.or(e0.value().negation(), other.fastGet(e0.longIndex())))==FALSE)
                 return FALSE;
         }
         BooleanValue val = factory.accumulate(a);
@@ -686,7 +705,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         ret.mergeDefConds(this, other);
         
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            ret.fastSet(e0.index(), factory.and(e0.value(), other.fastGet(e0.index()).negation()));
+            ret.fastSet(e0.longIndex(), factory.and(e0.value(), other.fastGet(e0.longIndex()).negation()));
         }
         
         return ret;
@@ -712,7 +731,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         int rowNum = 0;
         final int rowFactor = dims.dimension(1);
         for(IndexedEntry<BooleanValue> rowLead = cells.first(); 
-            rowLead != null; rowLead = cells.ceil(((rowLead.index()/rowFactor) + 1) * rowFactor)) {
+            rowLead != null; rowLead = cells.ceil(((rowLead.longIndex()/rowFactor) + 1) * rowFactor)) {
             rowNum++; 
         }   
         
@@ -736,7 +755,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         
         final int rows = dims.dimension(0), cols = dims.dimension(1);
         for (IndexedEntry<BooleanValue> e0 : cells) {
-            ret.cells.put((e0.index()%cols)*rows + (e0.index()/cols), e0.value());
+            ret.cells.put((e0.longIndex()%cols)*rows + (e0.longIndex()/cols), e0.value());
         }
         return ret;
     }
@@ -759,15 +778,15 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         final BooleanMatrix ret =  new BooleanMatrix(dims, factory);
         final SparseSequence<BooleanValue> otherCells = other.cells;
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            BooleanValue v1 = otherCells.get(e0.index());
+            BooleanValue v1 = otherCells.get(e0.longIndex());
             if (v1==null)
-                ret.fastSet(e0.index(), factory.and(condition, e0.value()));
+                ret.fastSet(e0.longIndex(), factory.and(condition, e0.value()));
             else
-                ret.fastSet(e0.index(), factory.ite(condition, e0.value(), v1));
+                ret.fastSet(e0.longIndex(), factory.ite(condition, e0.value(), v1));
         }
         for(IndexedEntry<BooleanValue> e1 : other.cells) {
-            if (!cells.containsIndex(e1.index()))
-                ret.fastSet(e1.index(), factory.and(condition.negation(), e1.value()));
+            if (!cells.containsIndex(e1.longIndex()))
+                ret.fastSet(e1.longIndex(), factory.and(condition.negation(), e1.value()));
         }
         
         BooleanValue of = factory.ite(condition, defCond().getOverflow(), other.defCond().getOverflow());
@@ -830,11 +849,11 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
                 }
             }
             for(IndexedEntry<BooleanValue> e : cells) {
-                dims.convert(e.index(), tvector);
+                dims.convert(e.longIndex(), tvector);
                 for(int j = 0; j < rdnum; j++) {
                     rvector[j] = tvector[StrictMath.abs(ivector[j])];
                 }
-                int rindex = rdims.convert(rvector);
+                long rindex = rdims.convertLong(rvector);
                 ret.fastSet(rindex, factory.or(factory.and(e.value(), colVal), ret.fastGet(rindex)));
             }
             for(int j = rdnum-1; j >= 0; j--) { // update ivector
@@ -859,7 +878,7 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * @requires 0 <= start < end <= this.dimensions.capacity() 
      * @return !this.elements[start] && !this.elements[start+1] && ... && !this.elements[end-1]
      */
-    private final BooleanValue nand(int start, int end) {
+    private final BooleanValue nand(long start, long end) {
         final BooleanAccumulator g = BooleanAccumulator.treeGate(AND);
         for(Iterator<IndexedEntry<BooleanValue>> iter = cells.iterator(start, end-1); iter.hasNext(); ) {
             if (g.add(iter.next().value().negation())==FALSE) 
@@ -890,17 +909,18 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
         final BooleanMatrix ret = new BooleanMatrix(dims, factory, cells, other.cells);
         ret.mergeDefConds(this, other);
         
-        ret.cells.putAll(other.cells);
-        final int rowLength = dims.capacity() / dims.dimension(0);
-        int row = -1;
+        for (IndexedEntry<BooleanValue> entry : other.cells)
+            ret.cells.put(entry.longIndex(), entry.value());
+        final long rowLength = dims.longCapacity() / dims.dimension(0);
+        long row = -1;
         BooleanValue rowVal = BooleanConstant.TRUE;
         for(IndexedEntry<BooleanValue> e0 : cells) {
-            int e0row = e0.index() / rowLength;
+            long e0row = e0.longIndex() / rowLength;
             if (row != e0row) {
                 row = e0row;
                 rowVal = other.nand(row*rowLength, (row+1)*rowLength);
             }
-            ret.fastSet(e0.index(), factory.or(ret.fastGet(e0.index()), 
+            ret.fastSet(e0.longIndex(), factory.or(ret.fastGet(e0.longIndex()),
                        factory.and(e0.value(), rowVal)));
         }
         return ret;
@@ -1028,6 +1048,10 @@ public final class BooleanMatrix implements Iterable<IndexedEntry<BooleanValue>>
      * this matrix can store non-FALSE values.
      */
     public final void set(final int index, final BooleanValue value) {
+        set((long) index, value);
+    }
+
+    public final void set(final long index, final BooleanValue value) {
         if (!dims.validate(index)) throw new IndexOutOfBoundsException("index < 0 || index >= this.dimensions.capacity");
         if (value==null) throw new NullPointerException("formula=null");
         if (value==FALSE) 

@@ -90,6 +90,7 @@ import kodkod.ast.Relation;
 import kodkod.ast.Variable;
 import kodkod.ast.operator.ExprOperator;
 import kodkod.ast.operator.FormulaOperator;
+import kodkod.engine.bool.BooleanMatrix;
 import kodkod.engine.AbstractKodkodSolver;
 import kodkod.engine.CapacityExceededException;
 import kodkod.engine.Evaluator;
@@ -840,7 +841,10 @@ public final class A4Solution {
             });
             resolvedApproximationBounds = resolved;
         }
-        return factory.setOf(expression.arity(), Translator.approximate(expression, resolvedApproximationBounds, solver.options()).denseIndices());
+        BooleanMatrix matrix = Translator.approximate(expression, resolvedApproximationBounds, solver.options());
+        return matrix.dimensions().longCapacity() > Integer.MAX_VALUE
+                ? factory.setOfIndices(expression.arity(), matrix.longIndices())
+                : factory.setOf(expression.arity(), matrix.denseIndices());
     }
 
     /**

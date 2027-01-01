@@ -469,19 +469,20 @@ implements KodkodSolver<PardinusBounds, ExtendedOptions>, TemporalSolver<Extende
 					else
 						pos = true;
 				TupleSet lower = translation.bounds().lowerBound(r);
+				TupleSet upper = translation.bounds().upperBound(r);
 				IntSet vars = translation.primaryVariables(r);
 				opt.reporter().debug("Vars per state for " + r + ": " + vars.size() / current_trace);
-				opt.reporter().debug(
-						r + " has vars " + vars + " and upper " + translation.bounds().upperBound(r).indexView());
+				if (upper.longCapacity() <= Integer.MAX_VALUE)
+					opt.reporter().debug(r + " has vars " + vars + " and upper " + upper.indexView());
 				if (!vars.isEmpty() && !r.equals(TemporalTranslator.LOOP) && !r.equals(TemporalTranslator.STATE)
 						&& !r.equals(TemporalTranslator.PREFIX) && instance.tuples(r) != null) {
-					opt.reporter().debug(translation.bounds().upperBound(r).indexView() + " vs "
-							+ instance.tuples(r).indexView() + "");
+					opt.reporter().debug(translation.bounds().upperBound(r) + " vs "
+							+ instance.tuples(r) + "");
 					int lit = vars.min();
-					for (IntIterator iter = translation.bounds().upperBound(r).indexView().iterator(); iter
+					for (var iter = upper.longIndices(); iter
 							.hasNext();) {
-						final int index = iter.next();
-						if (!lower.indexView().contains(index)) {
+						final long index = iter.nextLong();
+						if (!lower.containsIndex(index)) {
 							// this infers the state of a variable assuming that they are created state-wise
 							// and that each state has the same number of variables (since the bounds are
 							// the same of all trace, should be true)
@@ -489,18 +490,18 @@ implements KodkodSolver<PardinusBounds, ExtendedOptions>, TemporalSolver<Extende
 								int idx = (lit - vars.min()) % current_trace;
 								if (pos != null && idx >= inst.start && idx <= segment_end) {
 									if (!pos)
-										notModel.add(instance.tuples(r).indexView().contains(index) ? -lit : lit);
+										notModel.add(instance.tuples(r).containsIndex(index) ? -lit : lit);
 									else
 										res.add(new int[] {
-												instance.tuples(r).indexView().contains(index) ? lit : -lit });
+												instance.tuples(r).containsIndex(index) ? lit : -lit });
 								} else if (idx < inst.start)
 									// if before change segment, fix variable
-									res.add(new int[] { instance.tuples(r).indexView().contains(index) ? lit : -lit });
+									res.add(new int[] { instance.tuples(r).containsIndex(index) ? lit : -lit });
 							} else {
 								if (inst.start > 0 || (pos != null && pos))
-									res.add(new int[] { instance.tuples(r).indexView().contains(index) ? lit : -lit });
+									res.add(new int[] { instance.tuples(r).containsIndex(index) ? lit : -lit });
 								if (pos != null && !pos)
-									notModel.add(instance.tuples(r).indexView().contains(index) ? -lit : lit);
+									notModel.add(instance.tuples(r).containsIndex(index) ? -lit : lit);
 							}
 							lit++;
 						}

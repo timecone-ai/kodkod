@@ -36,9 +36,6 @@ import kodkod.instance.Tuple;
 import kodkod.instance.TupleSet;
 import kodkod.instance.Universe;
 import kodkod.util.ints.IndexedEntry;
-import kodkod.util.ints.IntIterator;
-import kodkod.util.ints.IntSet;
-import kodkod.util.ints.Ints;
 
 /**
  * An extension to the regular Kodkod {@link Bounds bounds} that stores
@@ -445,23 +442,22 @@ public class TemporalBoundsExpander {
 		int targetSize = universe.size();
 		// Store destination indices plus one so zero marks an atom we haven't looked up.
 		int[] targetIndices = new int[sourceSize];
-		IntSet converted = Ints.bestSet(result.capacity());
 		// Decode each tuple index in the source radix and encode it in the destination radix.
-		for (IntIterator indices = tset.indexView().iterator(); indices.hasNext();) {
-			int sourceIndex = indices.next();
-			int targetIndex = 0;
-			int place = 1;
+		for (var indices = tset.longIndices(); indices.hasNext();) {
+			long sourceIndex = indices.nextLong();
+			long targetIndex = 0;
+			long place = 1;
 			for (int column = 0; column < arity; column++) {
-				int atomIndex = sourceIndex % sourceSize;
+				int atomIndex = (int) (sourceIndex % sourceSize);
 				if (targetIndices[atomIndex] == 0)
 					targetIndices[atomIndex] = universe.index(source.atom(atomIndex)) + 1;
 				targetIndex += (targetIndices[atomIndex] - 1) * place;
 				sourceIndex /= sourceSize;
 				place *= targetSize;
 			}
-			converted.add(targetIndex);
+			result.addIndex(targetIndex);
 		}
-		return universe.factory().setOf(arity, converted);
+		return result;
 	}
 
 }

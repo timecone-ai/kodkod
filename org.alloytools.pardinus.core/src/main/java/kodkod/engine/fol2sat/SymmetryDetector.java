@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -123,11 +124,69 @@ public final class SymmetryDetector {
 		// refine the partitions based on the upper/lower bounds for each relation
 		for(TupleSet s : sort(bounds)) {
 			if (parts.size()==usize) return;
-			refinePartitions(s.indexView(), s.arity(), range2domain);			
+			if (s.longCapacity() > Integer.MAX_VALUE) {
+				Set<Long> indices = new HashSet<>();
+				for (var iter = s.longIndices(); iter.hasNext();)
+					indices.add(iter.nextLong());
+				refineWidePartitions(indices, s.longCapacity(), s.arity());
+			} else {
+				refinePartitions(s.indexView(), s.arity(), range2domain);
+			}
 		}
 		
 	}
 	
+	/** Refines by suffix sets while keeping the atom partitions int-indexed. */
+	private void refineWidePartitions(Set<Long> indices, long capacity, int arity) {
+		if (parts.size() == usize) return;
+		if (capacity <= Integer.MAX_VALUE) {
+			IntSet narrow = Ints.bestSet((int) capacity);
+			for (long index : indices)
+				narrow.add((int) index);
+			refinePartitions(narrow, arity, new HashMap<>());
+			return;
+		}
+
+		long stride = capacity / usize;
+		long diagonalStride = (stride - 1) / (usize - 1);
+		Map<Integer, Set<Long>> suffixes = new HashMap<>();
+		IntSet firstColumn = Ints.bestSet(usize);
+		for (long index : indices) {
+			int atom = (int) (index / stride);
+			firstColumn.add(atom);
+			suffixes.computeIfAbsent(atom, unused -> new HashSet<>()).add(index % stride);
+		}
+		refinePartitions(firstColumn);
+
+		List<Set<Long>> remaining = new ArrayList<>();
+		for (ListIterator<IntSet> iter = parts.listIterator(); iter.hasNext();) {
+			IntSet part = iter.next();
+			if (!firstColumn.contains(part.min())) continue;
+
+			Map<Set<Long>, IntSet> groups = new HashMap<>();
+			for (IntIterator atoms = part.iterator(); atoms.hasNext();) {
+				int atom = atoms.next();
+				groups.computeIfAbsent(suffixes.get(atom), unused -> Ints.bestSet(usize)).add(atom);
+			}
+			iter.remove();
+			IntSet diagonal = Ints.bestSet(usize);
+			for (Map.Entry<Set<Long>, IntSet> group : groups.entrySet()) {
+				IntSet atoms = group.getValue();
+				Set<Long> suffix = group.getKey();
+				if (atoms.size() == 1 && suffix.size() == 1
+						&& suffix.iterator().next() == atoms.min() * diagonalStride) {
+					diagonal.add(atoms.min());
+				} else {
+					iter.add(atoms);
+					remaining.add(suffix);
+				}
+			}
+			if (!diagonal.isEmpty()) iter.add(diagonal);
+		}
+		for (Set<Long> suffix : remaining)
+			refineWidePartitions(suffix, stride, arity - 1);
+	}
+
 	/**
 	 * Returns an array that contains unique non-empty tuplesets in the given bounds,
 	 * sorted in the order of increasing size.

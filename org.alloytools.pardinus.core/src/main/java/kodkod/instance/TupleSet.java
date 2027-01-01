@@ -23,7 +23,11 @@ package kodkod.instance;
 
 import java.util.AbstractSet;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.NavigableSet;
+import java.util.PrimitiveIterator;
+import java.util.TreeSet;
 
 import kodkod.util.ints.IntIterator;
 import kodkod.util.ints.IntSet;
@@ -48,7 +52,9 @@ import kodkod.util.ints.Ints;
 public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	private final Universe universe;
 	private final int arity;
+	private final long capacity;
 	private final IntSet tuples;
+	private final NavigableSet<Long> wideTuples;
 	private IntSet indexView = null;
 		
 	/**
@@ -61,10 +67,11 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	TupleSet(Universe universe, int arity) {
 		if (arity < 1) throw new IllegalArgumentException("arity < 1");
-		universe.factory().checkCapacity(arity);
 		this.universe = universe;
 		this.arity = arity;
-		tuples = Ints.bestSet(capacity());
+		capacity = universe.factory().capacity(arity);
+		tuples = capacity <= Integer.MAX_VALUE ? Ints.bestSet((int) capacity) : null;
+		wideTuples = tuples == null ? new TreeSet<>() : null;
 	}
 	
 	/**
@@ -80,12 +87,14 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 * @throws IndexOutOfBoundsException  fromIndex !in [0..toIndex] ||
 	 *                                     toIndex !in [0..universe.size()^arity - 1]
 	 */
-	TupleSet(Universe universe, int arity, int fromIndex, int toIndex) {
+	TupleSet(Universe universe, int arity, long fromIndex, long toIndex) {
 		this(universe,arity);
-		checkRange(toIndex, 0, capacity() - 1);
+		checkRange(toIndex, 0, capacity - 1);
 		checkRange(fromIndex, 0, toIndex);
-		for(int i = fromIndex; i <= toIndex; i++) {
-			tuples.add(i);
+		if (toIndex - fromIndex >= Integer.MAX_VALUE)
+			throw new IllegalArgumentException("Tuple range exceeds the supported set size");
+		for (long i = fromIndex; i <= toIndex; i++) {
+			addIndex(i);
 		}
 	}
 	
@@ -103,14 +112,18 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	TupleSet(Universe universe, int arity, IntSet tupleIndeces) {
 		if (arity < 1) throw new IllegalArgumentException("arity < 1");
-		universe.factory().checkCapacity(arity);
 		this.universe = universe;
 		this.arity = arity;
+		capacity = universe.factory().capacity(arity);
 		if (!tupleIndeces.isEmpty()) {
-			if (tupleIndeces.min()<0 || tupleIndeces.max() >= capacity())
+			if (tupleIndeces.min()<0 || tupleIndeces.max() >= capacity)
 				throw new IllegalArgumentException(tupleIndeces.min() + "<0 || " + tupleIndeces.max()+">="+universe.size()+"^"+arity);
 		}
-		tuples = tupleIndeces;
+		tuples = capacity <= Integer.MAX_VALUE ? tupleIndeces : null;
+		wideTuples = tuples == null ? new TreeSet<>() : null;
+		if (wideTuples != null)
+			for (IntIterator it = tupleIndeces.iterator(); it.hasNext();)
+				wideTuples.add((long) it.next());
 	}
 	
 	/**
@@ -120,8 +133,10 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	private TupleSet(TupleSet original) {
 		this.universe = original.universe;
 		this.arity = original.arity;
+		this.capacity = original.capacity;
+		this.wideTuples = original.wideTuples == null ? null : new TreeSet<>(original.wideTuples);
 		try {
-			this.tuples = original.tuples.clone();
+			this.tuples = original.tuples == null ? null : original.tuples.clone();
 		} catch (CloneNotSupportedException e) {
 			throw new InternalError(); // unreachable code
 		}
@@ -131,7 +146,7 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	/**
 	 * Throws an IndexOutOfBoundsException if index is not in [min..max]
 	 */
-	private final void checkRange(int index, int min, int max) {
+	private final void checkRange(long index, long min, long max) {
 		if (index < min || index > max)
 			throw new IndexOutOfBoundsException(index + " !in " + "[" + min + ".." + max + "]");
 	}
@@ -142,7 +157,50 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 * @return this.universe.size() ^ this.arity
 	 */
 	public final int capacity() {
-		return (int) StrictMath.pow(universe.size(),arity);
+		return Math.toIntExact(capacity);
+	}
+
+	/** Returns the number of addressable tuple positions. */
+	public long longCapacity() {
+		return capacity;
+	}
+
+	/** Adds the tuple at the given flattened index. */
+	public boolean addIndex(long index) {
+		checkRange(index, 0, capacity - 1);
+		return tuples == null ? wideTuples.add(index) : tuples.add(Math.toIntExact(index));
+	}
+
+	/** Returns whether this set contains the flattened index. */
+	public boolean containsIndex(long index) {
+		return index >= 0 && index < capacity
+				&& (tuples == null ? wideTuples.contains(index) : tuples.contains((int) index));
+	}
+
+	/** Iterates flattened IDs in ascending order. Supports removal on mutable sets. */
+	public PrimitiveIterator.OfLong longIndices() {
+		if (tuples == null) {
+			Iterator<Long> it = wideTuples.iterator();
+			return new PrimitiveIterator.OfLong() {
+				public boolean hasNext() { return it.hasNext(); }
+				public long nextLong() { return it.next(); }
+				public void remove() { it.remove(); }
+			};
+		}
+		IntIterator it = tuples.iterator();
+		return new PrimitiveIterator.OfLong() {
+			public boolean hasNext() { return it.hasNext(); }
+			public long nextLong() { return it.next(); }
+			public void remove() { it.remove(); }
+		};
+	}
+
+	private TupleSet(TupleSet original, NavigableSet<Long> view) {
+		universe = original.universe;
+		arity = original.arity;
+		capacity = original.capacity;
+		tuples = null;
+		wideTuples = view;
 	}
 
 	/**
@@ -168,6 +226,8 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 * @return { s: IntSet | s.ints = {i: int | some t: this.tuples | t.index = i}
 	 */
 	public IntSet indexView() {
+		if (tuples == null)
+			throw new ArithmeticException("Wide tuple sets require longIndices()");
 		if (indexView==null) {
 			indexView = Ints.unmodifiableIntSet(tuples);
 		}
@@ -182,7 +242,9 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 * @return an unmodifiable view of the this tupleset
 	 */
 	public TupleSet unmodifiableView() {
-		return new TupleSet(universe,arity,indexView());
+		return tuples == null
+				? new TupleSet(this, Collections.unmodifiableNavigableSet(wideTuples))
+				: new TupleSet(universe,arity,indexView());
 	}
 	
 	/**
@@ -197,13 +259,13 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	public TupleSet product(TupleSet s) {
 		if (!s.universe().equals(universe))
 			throw new IllegalArgumentException("s.universe != this.universe");
-		final TupleSet ret = new TupleSet(universe, arity+s.arity());
+		final TupleSet ret = new TupleSet(universe, Math.addExact(arity, s.arity()));
 		if (!s.isEmpty()) {
-			final int mCapacity = (int) StrictMath.pow(universe.size(), s.arity);
-			for(IntIterator indeces0 = tuples.iterator(); indeces0.hasNext(); ) {
-				int i0 = mCapacity * indeces0.next();
-				for(IntIterator indeces1 = s.tuples.iterator(); indeces1.hasNext(); ) {
-					ret.tuples.add(i0 + indeces1.next());
+			final long mCapacity = s.capacity;
+			for(PrimitiveIterator.OfLong indeces0 = longIndices(); indeces0.hasNext(); ) {
+				long i0 = mCapacity * indeces0.nextLong();
+				for(PrimitiveIterator.OfLong indeces1 = s.longIndices(); indeces1.hasNext(); ) {
+					ret.addIndex(i0 + indeces1.nextLong());
 				}
 			}
 		}
@@ -222,8 +284,8 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 		}
 		final IntSet projection = Ints.bestSet(universe.size());
 		final TupleFactory factory = universe.factory();
-		for(IntIterator indexIter = tuples.iterator(); indexIter.hasNext();) {
-			projection.add(factory.project(indexIter.next(), arity, dimension));
+		for(PrimitiveIterator.OfLong indexIter = longIndices(); indexIter.hasNext();) {
+			projection.add(factory.project(indexIter.nextLong(), arity, dimension));
 		}
 		return new TupleSet(universe,1,projection);
 	}
@@ -244,13 +306,13 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	@Override
 	public Iterator<Tuple> iterator() {
 		return new Iterator<Tuple>() {
-			IntIterator indexIter = tuples.iterator();
+			PrimitiveIterator.OfLong indexIter = longIndices();
 			public boolean hasNext() {
 				return indexIter.hasNext();
 			}
 
 			public Tuple next() {
-				return universe.factory().tuple(arity, indexIter.next());
+				return universe.factory().tuple(arity, indexIter.nextLong());
 			}
 
 			public void remove() {
@@ -265,11 +327,11 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 * @return t.index
 	 * @throws IllegalArgumentException  t.arity != this.arity || t.universe != this.universe
 	 */
-	private final int extractIndex(Tuple t) {
+	private final long extractIndex(Tuple t) {
 		if (t.arity() != arity || !t.universe().equals(universe)) {
 			throw new IllegalArgumentException("t.arity != this.arity || t.universe != this.universe");
 		}
-		return t.index();
+		return t.longIndex();
 	}
 	
 	/**
@@ -279,7 +341,8 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	@Override
 	public boolean contains(Object o) {
-		return tuples.contains(extractIndex((Tuple)o));
+		long index = extractIndex((Tuple)o);
+		return tuples == null ? wideTuples.contains(index) : tuples.contains(Math.toIntExact(index));
 	}
 	
 	/**
@@ -287,7 +350,7 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 * @return #this.tuples
 	 */
 	@Override
-	public int size() { return tuples.size(); }
+	public int size() { return tuples == null ? wideTuples.size() : tuples.size(); }
 	
 	/**
 	 * Removes all tuples from this tupleset.
@@ -295,7 +358,8 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	@Override
 	public void clear() { 
-		tuples.clear(); 
+		if (tuples == null) wideTuples.clear();
+		else tuples.clear();
 	}
 
 	/**
@@ -308,7 +372,7 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	@Override
 	public boolean add(Tuple t) {
-		return tuples.add(extractIndex(t));
+		return addIndex(extractIndex(t));
 	}
 
 	/**
@@ -320,7 +384,8 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	@Override
 	public boolean remove(Object o) {
-		return tuples.remove(extractIndex((Tuple)o));
+		long index = extractIndex((Tuple)o);
+		return tuples == null ? wideTuples.remove(index) : tuples.remove(Math.toIntExact(index));
 	}
 	
 	/**
@@ -403,7 +468,7 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 		if (o instanceof TupleSet) {
 			final TupleSet s = (TupleSet) o;
 			return arity==s.arity && universe.equals(s.universe) && 
-			       tuples.equals(s.tuples);
+			       (tuples == null ? wideTuples.equals(s.wideTuples) : tuples.equals(s.tuples));
 		}
 		return super.equals(o);
 	}
@@ -413,6 +478,6 @@ public final class TupleSet extends AbstractSet<Tuple> implements Cloneable {
 	 */
 	@Override
 	public int hashCode() { 
-		return tuples.hashCode();
+		return tuples == null ? wideTuples.hashCode() : tuples.hashCode();
 	}
 }

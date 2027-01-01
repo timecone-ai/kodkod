@@ -354,7 +354,9 @@ abstract class Skolemizer extends AbstractReplacer {
 			matrixBound = nonSkolems.get(i).upperBound.cross(matrixBound);
 		}
 
-		final TupleSet skolemBound = bounds.universe().factory().setOf(arity, matrixBound.denseIndices());
+		final TupleSet skolemBound = matrixBound.dimensions().longCapacity() > Integer.MAX_VALUE
+				? bounds.universe().factory().setOfIndices(arity, matrixBound.longIndices())
+				: bounds.universe().factory().setOf(arity, matrixBound.denseIndices());
 		bounds.bound(skolem, skolemBound);
 
 		return skolemExpr;

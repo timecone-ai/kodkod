@@ -63,4 +63,6 @@ public interface IndexedEntry<E> {
 	 * Object.hashCode.
 	 */
 	public abstract int hashCode();
+	/** Returns the key without narrowing. */
+	default long longIndex() { return index(); }
 }

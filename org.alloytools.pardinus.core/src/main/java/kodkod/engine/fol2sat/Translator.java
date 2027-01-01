@@ -682,7 +682,7 @@ public final class Translator {
 				for (IndexedEntry<BooleanValue> e : interpreter.interpret(r)) {
 					int x = e.value().label();
 					if (e.value() instanceof BooleanConstant) ; // not a boolean variable;
-					else if (bounds.target(r).indexView().contains(e.index()))
+					else if (bounds.target(r).containsIndex(e.longIndex()))
 						((TargetSATSolver) cnf).addTarget(x);
 					else
 						((TargetSATSolver) cnf).addTarget(-x);
@@ -691,7 +691,7 @@ public final class Translator {
 				for (IndexedEntry<BooleanValue> e : interpreter.interpret(r)) {
 					int x = e.value().label();
 					if (e.value() instanceof BooleanConstant) ; // not a boolean variable;
-					else if (bounds.target(r).indexView().contains(e.index()))
+					else if (bounds.target(r).containsIndex(e.longIndex()))
 						((WTargetSATSolver) cnf).addWeight(x,w);
 					else 
 						((WTargetSATSolver) cnf).addWeight(-x,w);
