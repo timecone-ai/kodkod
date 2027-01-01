@@ -841,9 +841,12 @@ public class PardinusBounds extends Bounds {
 			
 			Expression lower = lowerSymbBound(rel);
 			Expression upper = upperSymbBound(rel);
-			Evaluator lowerEvaluator = boundEvaluator(lowers, uppers);
+			RelationCollector collector = new RelationCollector(new HashSet<Node>());
+			Set<Relation> reads = new HashSet<>(lower.accept(collector));
+			reads.addAll(upper.accept(collector));
+			Evaluator lowerEvaluator = boundEvaluator(lowers, uppers, reads);
 			TupleSet low_low = lowerEvaluator.evaluate(lower, 0);
-			Evaluator upperEvaluator = boundEvaluator(uppers, lowers);
+			Evaluator upperEvaluator = boundEvaluator(uppers, lowers, reads);
 			TupleSet upp_upp = upperEvaluator.evaluate(upper, 0);
 			
 			if (!upp_upp.containsAll(low_low))
@@ -862,15 +865,13 @@ public class PardinusBounds extends Bounds {
 			
 			// Reuse the snapshots only if neither rewritten expression can see
 			// the updated relation, its complement, or their temporal expansions.
-			RelationCollector collector = new RelationCollector(new HashSet<Node>());
-			if (readsUpdatedBound(lower.accept(collector), rel)
-					|| readsUpdatedBound(upper.accept(collector), rel)) {
+			if (readsUpdatedBound(reads, rel)) {
 				lowerEvaluator = null;
-				upperEvaluator = boundEvaluator(uppers, lowers);
+				upperEvaluator = boundEvaluator(uppers, lowers, reads);
 			}
 			TupleSet low_upp = upperEvaluator.evaluate(lower, 0);
 			if (lowerEvaluator == null)
-				lowerEvaluator = boundEvaluator(lowers, uppers);
+				lowerEvaluator = boundEvaluator(lowers, uppers, reads);
 			TupleSet upp_low = lowerEvaluator.evaluate(upper, 0);
 
 			// resolved bounds not exact, create additional constraints
@@ -913,11 +914,19 @@ public class PardinusBounds extends Bounds {
 		}
 
 		/** Builds a one-state snapshot, using the opposite bound for complemented relations. */
-		private Evaluator boundEvaluator(Map<Relation, TupleSet> bounds, Map<Relation, TupleSet> opposite) {
+		private Evaluator boundEvaluator(Map<Relation, TupleSet> bounds, Map<Relation, TupleSet> opposite,
+				Set<Relation> reads) {
 			Map<Relation, TupleSet> tuples = new HashMap<Relation, TupleSet>(bounds);
 			for (Map.Entry<Relation, Relation> entry : compls.entrySet())
 				tuples.put(entry.getValue(), opposite.get(entry.getKey()));
 			tuples.putAll(dereif);
+			// Temporal evaluation reads mutable relations through their expansions.
+			Set<Relation> expandedReads = new HashSet<>(reads);
+			for (Relation read : reads)
+				if (read.isVariable())
+					expandedReads.add(read.getExpansion());
+			tuples.keySet().removeIf(r -> !expandedReads.contains(r)
+					&& !(r.isVariable() && expandedReads.contains(r.getExpansion())));
 			Instance state = new Instance(universe(), tuples, intBounds());
 			return new Evaluator(new TemporalInstance(Arrays.asList(state), 0, 1));
 		}
