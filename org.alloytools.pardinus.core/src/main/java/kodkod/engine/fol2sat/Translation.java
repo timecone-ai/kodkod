@@ -168,6 +168,21 @@ public abstract class Translation {
 		}
 		for(Relation r : bounds.relations()) {
 			TupleSet lower = bounds.lowerBound(r);
+			if (lower.longCapacity() > Integer.MAX_VALUE) {
+				TupleSet selected = lower.clone();
+				IntSet vars = primaryVariables(r);
+				if (!vars.isEmpty()) {
+					int literal = vars.min();
+					for (var iter = bounds.upperBound(r).longIndices(); iter.hasNext();) {
+						long index = iter.nextLong();
+						if (!lower.containsIndex(index) && solver.valueOf(literal++))
+							selected.addIndex(index);
+					}
+				}
+				instance.add(r, selected);
+				continue;
+			}
+
 			IntSet indices = Ints.bestSet(lower.capacity());
 			indices.addAll(lower.indexView());
 			IntSet vars = primaryVariables(r);

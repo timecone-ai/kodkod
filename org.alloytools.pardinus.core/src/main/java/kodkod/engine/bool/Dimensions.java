@@ -41,12 +41,12 @@ import kodkod.util.ints.Ints;
  * @author Emina Torlak 
  */
 public abstract class Dimensions {
-	private final int capacity;
+	private final long capacity;
 	
 	/**
 	 * Constructs a Dimensions with the given capacity.
 	 */
-	private Dimensions(int capacity) { 
+	private Dimensions(long capacity) {
 		this.capacity = capacity;
 	}
 	
@@ -76,6 +76,8 @@ public abstract class Dimensions {
 		int size = dimensions[0];
 		for (int i = 0; i < dimensions.length; i++) {
 			if (dimensions[i] < 1) throw new IllegalArgumentException("Invalid dimension: " + dimensions[i]);
+			if (capacity > Long.MAX_VALUE / dimensions[i])
+				throw new CapacityExceededException("Matrix capacity exceeds Long.MAX_VALUE", Ints.asIntVector(dimensions));
 			capacity *= dimensions[i];
 			if (size!=dimensions[i]) size = 0;
 		}
@@ -92,7 +94,9 @@ public abstract class Dimensions {
 	 * Returns the capacity of this.
 	 * @return this.capacity
 	 */
-	public final int capacity() { return capacity; }
+	public final int capacity() { return Math.toIntExact(capacity); }
+
+	public final long longCapacity() { return capacity; }
 	
 	/**
 	 * Returns the size of the ith dimensions
@@ -151,12 +155,12 @@ public abstract class Dimensions {
 		
 		if (isSquare(0,n0-1) && dim.isSquare(1,n1) && 
 				(n0==1 || n1==1 || dimension(0)==dim.dimension(1))) {
-			return new Square(n, dimension(0));
+			return new Square(n, n0 == 1 ? dim.dimension(1) : dimension(0));
 		} else {
 			final int[] dims = new int[n];
 			copy(0, dims, 0, n0-1);
 			dim.copy(1, dims, n0-1, n1-1);
-			return new Rectangle(dims, (capacity*dim.capacity) / (drop*drop));
+			return rectangular(dims);
 		}
 	}
 	
@@ -177,7 +181,7 @@ public abstract class Dimensions {
 			final int[] dims = new int[n0+n1];
 			copy(0, dims, 0, n0);
 			dim.copy(0, dims, n0, n1);
-			return new Rectangle(dims, (long)capacity*(long)dim.capacity);
+			return rectangular(dims);
 		}
 	}
 	
@@ -205,7 +209,11 @@ public abstract class Dimensions {
 	 * @return 0 <= i < this.capacity
 	 */
 	public final boolean validate(int index) {
-		return positiveBounded(index, capacity);
+		return validate((long) index);
+	}
+
+	public final boolean validate(long index) {
+		return index >= 0 && index < capacity;
 	}
 	
 	/**
@@ -254,16 +262,20 @@ public abstract class Dimensions {
 	 * @throws IndexOutOfBoundsException  !validate(index)
 	 */
 	public final void convert(int index, int[] vectorIndex) {
+		convert((long) index, vectorIndex);
+	}
+
+	public final void convert(long index, int[] vectorIndex) {
 		final int length = numDimensions();	
 		if (vectorIndex.length < length)
 			throw new IllegalArgumentException("arrayIndex.length<this.numDimensions");
 		if (!validate(index)) 
 			throw new IndexOutOfBoundsException("index");    
-		int conversionFactor = capacity;
-		int remainder = index;
+		long conversionFactor = capacity;
+		long remainder = index;
 		for (int i = 0; i < length; i++) {
 			conversionFactor = conversionFactor / dimension(i);
-			vectorIndex[i] = remainder / conversionFactor;
+			vectorIndex[i] = (int) (remainder / conversionFactor);
 			remainder = remainder % conversionFactor;
 		}
 	}
@@ -280,12 +292,16 @@ public abstract class Dimensions {
 	 *                                                      index[i] >= this.dimensions[i]
 	 */
 	public final int convert(int[] vectorIndex) {
+		return Math.toIntExact(convertLong(vectorIndex));
+	}
+
+	public final long convertLong(int[] vectorIndex) {
 		final int length = numDimensions();
 		if (vectorIndex.length < length) {
 			throw new IllegalArgumentException("index.length < this.n");
 		}
-		int intIndex = 0;
-		int conversionFactor = capacity;
+		long intIndex = 0;
+		long conversionFactor = capacity;
 		for(int i = 0; i < length; i++) {
 			int dim = dimension(i);
 			if (!positiveBounded(vectorIndex[i], dim)) throw new IndexOutOfBoundsException("index["+i+"]");    
@@ -328,17 +344,21 @@ public abstract class Dimensions {
 			this.n = n;
 		}
 		
-		static int capacity(int n, int size) { 
-			final long cap = Math.round(Math.pow(size,n));
-			if (cap>Integer.MAX_VALUE || cap<=0) 
-				throw new CapacityExceededException("Matrix too large: requested capacity of " + cap, Ints.nCopies(n, size));
-			return (int)cap;
+		static long capacity(int n, int size) {
+			if (size == 1) return 1;
+			long capacity = 1;
+			for (int i = 0; i < n; i++) {
+				if (capacity > Long.MAX_VALUE / size)
+					throw new CapacityExceededException("Matrix capacity exceeds Long.MAX_VALUE", Ints.nCopies(n, size));
+				capacity *= size;
+			}
+			return capacity;
 		}
-		
+
 		@Override
 		void copy(int srcPos, int[] dest, int destPos, int length){
 			if (srcPos < 0 || length < 0 || srcPos+length > n) throw new ArrayIndexOutOfBoundsException();
-			while(srcPos++ < length) {
+			for (int i = 0; i < length; i++) {
 				dest[destPos++] = size;
 			}
 		}
@@ -406,8 +426,8 @@ public abstract class Dimensions {
 		 *             capacity = dimensions[0]*dimensions[1]*...*dimensions[dimensions.length-1] 
 		 */
 		Rectangle(int[] dims, long capacity) {
-			super((int)capacity);
-			if (capacity>Integer.MAX_VALUE || capacity<=0) 
+			super(capacity);
+			if (capacity<=0)
 				throw new CapacityExceededException("Matrix too large: requested capacity of " + capacity, Ints.asIntVector(dims));
 			this.dimensions = dims;
 		}
@@ -438,7 +458,7 @@ public abstract class Dimensions {
 		public Dimensions transpose() {
 			if (numDimensions() != 2) throw new UnsupportedOperationException("n!=2");
 			int[] dims = {dimensions[1], dimensions[0]};
-			return new Rectangle(dims, capacity());
+			return new Rectangle(dims, longCapacity());
 		}
 		
 		/**
@@ -449,7 +469,7 @@ public abstract class Dimensions {
 		public boolean equals(Object o) {
 			if (o instanceof Rectangle) {
 				final Rectangle r = (Rectangle) o;
-				if (dimensions.length != r.dimensions.length || capacity() != r.capacity()) return false;
+				if (dimensions.length != r.dimensions.length || longCapacity() != r.longCapacity()) return false;
 				for (int i = 0; i < dimensions.length;  i++) {
 					if (dimensions[i] != r.dimensions[i]) return false;
 				}
@@ -460,7 +480,7 @@ public abstract class Dimensions {
 		}
 		
 		public int hashCode() {
-			return dimensions.length ^ capacity();
+			return dimensions.length ^ Long.hashCode(longCapacity());
 		}
 		
 		

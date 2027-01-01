@@ -233,21 +233,21 @@ final class SymmetryBreaker {
 						
 						BooleanMatrix m = interpreter.interpret(r);
 						for(IndexedEntry<BooleanValue> entry : m) {
-							int permIndex = permutation(r.arity(), entry.index(), prevIndex, curIndex);
+							long permIndex = permutation(r.arity(), entry.longIndex(), prevIndex, curIndex);
 							BooleanValue permValue = m.get(permIndex);
-							if (permIndex==entry.index() || atSameIndex(original, permValue, permuted, entry.value()))
+							if (permIndex==entry.longIndex() || atSameIndex(original, permValue, permuted, entry.value()))
 								continue;
 							
 							boolean zzz = false;
 							if (times != null) {
 								TupleSet yyy = bounds.lowerBound(TemporalTranslator.STATE);
-								Tuple xxx = interpreter.universe().factory().tuple(interpreter.universe().factory().tuple(r.arity(), entry.index()).atom(r.arity()-1));
+								Tuple xxx = interpreter.universe().factory().tuple(interpreter.universe().factory().tuple(r.arity(), entry.longIndex()).atom(r.arity()-1));
 								zzz = yyy.contains(xxx);	
 							}
 							
 							if ((time == null && !zzz)
-									|| (time != null && interpreter.universe().factory().tuple(r.arity(), entry.index()).contains(time.atom(0)))) {
-								_original.add(new AbstractMap.SimpleEntry<Relation, Tuple>(r, interpreter.universe().factory().tuple(r.arity(), entry.index()))); // [HASLab]
+									|| (time != null && interpreter.universe().factory().tuple(r.arity(), entry.longIndex()).contains(time.atom(0)))) {
+								_original.add(new AbstractMap.SimpleEntry<Relation, Tuple>(r, interpreter.universe().factory().tuple(r.arity(), entry.longIndex()))); // [HASLab]
 								_permuted.add(new AbstractMap.SimpleEntry<Relation, Tuple>(r, interpreter.universe().factory().tuple(r.arity(), permIndex))); // [HASLab]
 								original.add(entry.value());
 								permuted.add(permValue);	
@@ -284,13 +284,14 @@ final class SymmetryBreaker {
 	private List<RelationParts> relParts() {
 		final List<RelationParts> relParts = new ArrayList<RelationParts>(bounds.relations().size());
 		for(Relation r: bounds.relations()) {		
-			IntSet upper = bounds.upperBound(r).indexView();
+			TupleSet upper = bounds.upperBound(r);
 			if (upper.size()==bounds.lowerBound(r).size()) continue; // skip constant relation
 			IntSet reps = Ints.bestSet(usize);
-			for(IntIterator tuples = upper.iterator(); tuples.hasNext(); ) {
-				for(int tIndex = tuples.next(), i = r.arity(); i > 0; i--, tIndex /= usize) {
+			for (var tuples = upper.longIndices(); tuples.hasNext();) {
+				long tIndex = tuples.nextLong();
+				for (int i = r.arity(); i > 0; i--, tIndex /= usize) {
 					for(IntSet symm : symmetries) {
-						if (symm.contains(tIndex%usize)) {
+						if (symm.contains((int) (tIndex%usize))) {
 							reps.add(symm.min());
 							break;
 						}
@@ -365,10 +366,10 @@ final class SymmetryBreaker {
 	 * @return the index of the tuple to which the given symmetry
 	 * maps the tuple specified by arith and tupleIndex
 	 */
-	private final int permutation(int arity, int tupleIndex, int atomIndex0, int atomIndex1) {
-		int permIndex = 0;
-		for(int u = 1; arity > 0; arity--, tupleIndex /= usize, u *= usize ) {
-			int atomIndex = tupleIndex%usize;
+	private final long permutation(int arity, long tupleIndex, int atomIndex0, int atomIndex1) {
+		long permIndex = 0;
+		for(long u = 1; arity > 0; arity--, tupleIndex /= usize, u *= usize ) {
+			int atomIndex = (int) (tupleIndex%usize);
 			if (atomIndex==atomIndex0)
 				permIndex += atomIndex1 * u;
 			else if (atomIndex==atomIndex1) {
@@ -495,6 +496,7 @@ final class SymmetryBreaker {
 	 */
 	private final Formula breakTotalOrder(RelationPredicate.TotalOrdering total, boolean aggressive) {
 		final Relation first = total.first(), last = total.last(), ordered = total.ordered(), relation = total.relation();
+		if (bounds.upperBound(relation).longCapacity() > Integer.MAX_VALUE) return null;
 		final IntSet domain = bounds.upperBound(ordered).indexView();		
 		// [HASLab] explorer, this avoids breaking the symmetry on total order relations whose bounds are not symmetric
 		// however, when exploring, these are already fixed from the fixed prefix and would not be identified as so
@@ -610,7 +612,9 @@ final class SymmetryBreaker {
 	 *         null
 	 */
 	private final IntSet[] symmetricColumnPartitions(Relation r) {
-		final IntSet upper = bounds.upperBound(r).indexView();
+		final TupleSet upperBound = bounds.upperBound(r);
+		if (upperBound.longCapacity() > Integer.MAX_VALUE) return null;
+		final IntSet upper = upperBound.indexView();
 		if (upper.isEmpty()) return null;
 		
 		final IntSet[] colParts = new IntSet[r.arity()];

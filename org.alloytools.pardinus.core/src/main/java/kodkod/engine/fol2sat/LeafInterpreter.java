@@ -29,6 +29,7 @@ import java.util.Set;
 import kodkod.ast.ConstantExpression;
 import kodkod.ast.Expression;
 import kodkod.ast.Relation;
+import kodkod.engine.bool.BooleanConstant;
 import kodkod.engine.bool.BooleanFactory;
 import kodkod.engine.bool.BooleanMatrix;
 import kodkod.engine.bool.Dimensions;
@@ -166,15 +167,17 @@ final class LeafInterpreter {
 	 * @return sum r: rels | vars.map'[r].size()
 	 */
 	private static int allocateVars(int minVar, Map<Relation, IntRange> vars, Set<Relation> rels, Map<Relation, TupleSet> lowers, Map<Relation, TupleSet> uppers) {
-		int maxLit = minVar;
+		long maxLit = minVar;
 		for(Relation r : rels) {
 			int rLits = uppers.get(r).size() - lowers.get(r).size();
 			if (rLits > 0) {
-				vars.put(r, Ints.range(maxLit, maxLit + rLits - 1));
+				if (maxLit + rLits > Integer.MAX_VALUE)
+					throw new IllegalArgumentException("Primary SAT variable count exceeds supported range");
+				vars.put(r, Ints.range((int) maxLit, (int) (maxLit + rLits - 1)));
 				maxLit += rLits;
 			}
 		}
-		return maxLit - minVar;
+		return (int) (maxLit - minVar);
 	}
 	
 	/**
@@ -257,6 +260,18 @@ final class LeafInterpreter {
 	public final BooleanMatrix interpret(Relation r) {
 		if (!lowers.containsKey(r))
 			throw new UnboundLeafException("Unbound relation: ", r);
+		if (uppers.get(r).longCapacity() > Integer.MAX_VALUE) {
+			TupleSet lower = lowers.get(r), upper = uppers.get(r);
+			BooleanMatrix matrix = factory.matrix(Dimensions.square(universe().size(), r.arity()));
+			IntRange labels = vars.get(r);
+			int label = labels == null ? 0 : labels.min();
+			for (var indices = upper.longIndices(); indices.hasNext();) {
+				long index = indices.nextLong();
+				matrix.set(index, lower.containsIndex(index) ? BooleanConstant.TRUE : factory.variable(label++));
+			}
+			return matrix;
+		}
+
 		final IntSet lowerBound = lowers.get(r).indexView();
 		final IntSet upperBound = uppers.get(r).indexView();
 		
@@ -290,6 +305,12 @@ final class LeafInterpreter {
 			return factory().matrix(Dimensions.square(univSize, 1), all, all);
 		} else if (c==Expression.IDEN) {
 			final Dimensions dim2 = Dimensions.square(univSize, 2);
+			if (dim2.longCapacity() > Integer.MAX_VALUE) {
+				BooleanMatrix identity = factory().matrix(dim2);
+				for (int i = 0; i < univSize; i++)
+					identity.set(i * (long) univSize + i, BooleanConstant.TRUE);
+				return identity;
+			}
 			final IntSet iden = Ints.bestSet(dim2.capacity());
 			for(int i = 0; i < univSize; i++) {
 				iden.add(i*univSize + i);

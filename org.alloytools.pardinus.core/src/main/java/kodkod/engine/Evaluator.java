@@ -176,7 +176,9 @@ public final class Evaluator {
 		if (TemporalTranslator.hasTemporalOps(expression) || instance instanceof TemporalInstance)
 			return evaluate(expression,0);
 		final BooleanMatrix sol = Translator.evaluate(expression,instance,options);
-		return instance.universe().factory().setOf(expression.arity(), sol.denseIndices());
+		return sol.dimensions().longCapacity() > Integer.MAX_VALUE
+				? instance.universe().factory().setOfIndices(expression.arity(), sol.longIndices())
+				: instance.universe().factory().setOf(expression.arity(), sol.denseIndices());
 	}
 
 	/**
@@ -214,7 +216,9 @@ public final class Evaluator {
 		// temporal instances are always evaluated using the static expansion
 		Expression e1 = LTL2FOLTranslator.translate(expression, instant, tmp.contains(TemporalTranslator.UNROLL_MAP)); 
 		final BooleanMatrix sol = Translator.evaluate(e1,tmp,options);
-		TupleSet exttuple = tmp.universe().factory().setOf(e1.arity(), sol.denseIndices());
+		TupleSet exttuple = sol.dimensions().longCapacity() > Integer.MAX_VALUE
+				? tmp.universe().factory().setOfIndices(e1.arity(), sol.longIndices())
+				: tmp.universe().factory().setOf(e1.arity(), sol.denseIndices());
 		// convert back into static universe, if available; will fail for initializing temporal instances
 		if (((TemporalInstance) instance).staticUniverse() != null)
 			exttuple = TemporalBoundsExpander.convertToUniv(exttuple, ((TemporalInstance) instance).staticUniverse());

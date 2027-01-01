@@ -443,7 +443,7 @@ abstract class FOL2BoolTranslator implements ReturnVisitor<BooleanMatrix, Boolea
 	 * @ensures the given matrix contains the translation of the comprehension "{ decls | formula }"
 	 */
 	private final void comprehension(Decls decls, Formula formula, int currentDecl, 
-			BooleanValue declConstraints, int partialIndex, BooleanMatrix matrix) {
+			BooleanValue declConstraints, long partialIndex, BooleanMatrix matrix) {
 		final BooleanFactory factory = interpreter.factory();
 
 		if (currentDecl==decls.size()) {
@@ -454,14 +454,16 @@ abstract class FOL2BoolTranslator implements ReturnVisitor<BooleanMatrix, Boolea
 
 		final Decl decl = decls.get(currentDecl);
 		final BooleanMatrix declTransl = visit(decl);
-		final int position = (int)StrictMath.pow(interpreter.universe().size(), decls.size()-currentDecl-1);
+		long position = 1;
+		for (int i = currentDecl + 1; i < decls.size(); i++)
+			position *= interpreter.universe().size();
 		final BooleanMatrix groundValue = factory.matrix(declTransl.dimensions());
 		env = env.extend(decl.variable(), decl.expression(), groundValue);
 		for(IndexedEntry<BooleanValue> entry : declTransl) {
-			groundValue.set(entry.index(), BooleanConstant.TRUE);
+			groundValue.set(entry.longIndex(), BooleanConstant.TRUE);
 			comprehension(decls, formula, currentDecl+1, factory.and(entry.value(), declConstraints), 
-					partialIndex + entry.index()*position, matrix);
-			groundValue.set(entry.index(), BooleanConstant.FALSE);	
+					partialIndex + entry.longIndex()*position, matrix);
+			groundValue.set(entry.longIndex(), BooleanConstant.FALSE);
 		}
 		env = env.parent();
 	}
@@ -570,9 +572,9 @@ abstract class FOL2BoolTranslator implements ReturnVisitor<BooleanMatrix, Boolea
 		final BooleanMatrix groundValue = factory.matrix(declTransl.dimensions());
 		env = env.extend(decl.variable(), decl.expression(), groundValue, Quantifier.ALL);
 		for(IndexedEntry<BooleanValue> entry : declTransl) {
-		    groundValue.set(entry.index(), BooleanConstant.TRUE);
+		    groundValue.set(entry.longIndex(), BooleanConstant.TRUE);
 			all(decls, formula, currentDecl+1, factory.or(factory.not(entry.value()), declConstraints), acc);
-			groundValue.set(entry.index(), BooleanConstant.FALSE);
+			groundValue.set(entry.longIndex(), BooleanConstant.FALSE);
 		}
 		env = env.parent();	
 	}
@@ -618,9 +620,9 @@ abstract class FOL2BoolTranslator implements ReturnVisitor<BooleanMatrix, Boolea
 		final BooleanMatrix groundValue = factory.matrix(declTransl.dimensions());
 		env = env.extend(decl.variable(), decl.expression(), groundValue, Quantifier.SOME);
 		for(IndexedEntry<BooleanValue> entry : declTransl) {
-			groundValue.set(entry.index(), BooleanConstant.TRUE);
+			groundValue.set(entry.longIndex(), BooleanConstant.TRUE);
 			some(decls, formula, currentDecl+1, factory.and(entry.value(), declConstraints), acc);
-			groundValue.set(entry.index(), BooleanConstant.FALSE);	
+			groundValue.set(entry.longIndex(), BooleanConstant.FALSE);
 		}
 		env = env.parent();
 	}
@@ -1022,9 +1024,9 @@ abstract class FOL2BoolTranslator implements ReturnVisitor<BooleanMatrix, Boolea
 		final BooleanMatrix groundValue = factory.matrix(declTransl.dimensions());
 		env = env.extend(decl.variable(), decl.expression(), groundValue);
 		for(IndexedEntry<BooleanValue> entry : declTransl) {
-			groundValue.set(entry.index(), BooleanConstant.TRUE);
+			groundValue.set(entry.longIndex(), BooleanConstant.TRUE);
 			sum(decls, expr, currentDecl+1, factory.and(entry.value(), declConstraints), values);
-			groundValue.set(entry.index(), BooleanConstant.FALSE);	
+			groundValue.set(entry.longIndex(), BooleanConstant.FALSE);
 		}
 		env = env.parent();
 	}

@@ -221,4 +221,13 @@ public interface SparseSequence<V> extends Iterable<IndexedEntry<V>> {
 	 */
 	public abstract SparseSequence<V> clone() throws CloneNotSupportedException;
 	
+
+	default V get(long index) { return get(Math.toIntExact(index)); }
+	default V put(long index, V value) { return put(Math.toIntExact(index), value); }
+	default V remove(long index) { return remove(Math.toIntExact(index)); }
+	default boolean containsIndex(long index) { return containsIndex(Math.toIntExact(index)); }
+	default IndexedEntry<V> ceil(long index) { return ceil(Math.toIntExact(index)); }
+	default Iterator<IndexedEntry<V>> iterator(long from, long to) {
+		return iterator(Math.toIntExact(from), Math.toIntExact(to));
+	}
 }

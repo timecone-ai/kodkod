@@ -71,7 +71,7 @@ public final class TupleFactory {
      */
 	public Tuple tuple(Object... atoms) {
 		if (atoms.length<1) throw new IllegalArgumentException("atoms.length<1");
-		return new IntTuple(atoms);
+		return new IndexedTuple(atoms);
 	}
 	
 	/**  
@@ -85,7 +85,7 @@ public final class TupleFactory {
      */
 	public Tuple tuple(List<?> atoms) {
 		if (atoms.size()<1) throw new IllegalArgumentException("atoms.size()<1");
-		return new IntTuple(atoms.toArray());
+		return new IndexedTuple(atoms.toArray());
 	}
 	
 	/**  
@@ -97,9 +97,14 @@ public final class TupleFactory {
      * @throws IllegalArgumentException  arity < 1 || index < 0 || index >= universe.size^arity
      */
 	public Tuple tuple(final int arity, final int index) {
-		return new IntTuple(arity, index);
+		return tuple(arity, (long) index);
 	}
 	
+	/** Returns the tuple at a flattened 64-bit index. */
+	public Tuple tuple(int arity, long index) {
+		return new IndexedTuple(arity, index);
+	}
+
 	/**
 	 * Returns a set of all tuples of the given arity, drawn from this.universe.
 	 * @return { s: TupleSet | s.universe = this.universe && s.arity = arity && 
@@ -108,7 +113,7 @@ public final class TupleFactory {
 	 */
 	public TupleSet allOf(int arity) {
 		return new TupleSet(universe, arity, 
-				                      0, ((int) Math.pow(base, arity)) - 1);
+				                      0, capacity(arity) - 1);
 	}
 	
 	/**
@@ -124,7 +129,7 @@ public final class TupleFactory {
 	public TupleSet setOf(Object... atoms) {
 		final TupleSet ret = new TupleSet(universe, 1);
 		for (Object atom: atoms) {
-			ret.add(new IntTuple(atom));
+			ret.add(new IndexedTuple(atom));
 		}
 		return ret;
 	}
@@ -143,7 +148,7 @@ public final class TupleFactory {
 		if (!first.universe().equals(universe))
 			throw new IllegalArgumentException("first.universe != this.universe");
 
-		final TupleSet ret = new TupleSet(universe, first.arity(), first.index(), first.index());
+		final TupleSet ret = new TupleSet(universe, first.arity(), first.longIndex(), first.longIndex());
 		for(Tuple tuple: rest) {
 			ret.add(tuple);
 		}
@@ -192,6 +197,14 @@ public final class TupleFactory {
 		}
 	}
 	
+	/** Returns a set containing the supplied flattened tuple indices. */
+	public TupleSet setOfIndices(int arity, java.util.PrimitiveIterator.OfLong indices) {
+		TupleSet set = noneOf(arity);
+		while (indices.hasNext())
+			set.addIndex(indices.nextLong());
+		return set;
+	}
+
 	/**
 	 * Returns an initially empty tuple set of the given arity, based on this.universe.
 	 * @return { s: TupleSet | s.universe = this.universe && s.arity = arity && no s.tuples }
@@ -219,7 +232,7 @@ public final class TupleFactory {
 			throw new IllegalArgumentException("from.arity!=to.arity");
 		if (!(from.universe().equals(universe)&&to.universe().equals(universe)))
 			throw new IllegalArgumentException("from.universe != this.universe || to.universe != this.universe");
-		return new TupleSet(universe, from.arity(), from.index(), to.index());
+		return new TupleSet(universe, from.arity(), from.longIndex(), to.longIndex());
 	}
 	
 	/**
@@ -255,27 +268,29 @@ public final class TupleFactory {
 		return ret;
 	}
 	
-	/**
-	 * Throws a CapacityExceededException if all tuples of the given arity 
-	 * drawn from this.universe cannot be represented as an integer.
-	 * @throws CapacityExceededException if all tuples of the given arity 
-	 * drawn from this.universe cannot be represented as an integer.
-	 */
-	void checkCapacity(int arity) { 
-		if (StrictMath.pow(base,arity) > Integer.MAX_VALUE) {
-			throw new CapacityExceededException("Arity too large (" + arity + ") for a universe of size " + universe.size(), Ints.nCopies(arity, base));
+	/** Returns the exact number of addressable tuples. */
+	long capacity(int arity) {
+		if (arity < 0) throw new IllegalArgumentException("arity < 0");
+		if (base == 1) return 1;
+		long result = 1;
+		for (int i = 0; i < arity; i++) {
+			if (result > Long.MAX_VALUE / base)
+				throw new CapacityExceededException("Arity too large (" + arity
+						+ ") for a universe of size " + base, Ints.nCopies(arity, base));
+			result *= base;
 		}
+		return result;
 	}
-	
+
 	/**
 	 * Projects the tuple with the specified index and arity onto the 
 	 * specified column.    
 	 * @requires tupleIndex >= 0 && tupleIndex < this.universe.size() ^ arity
 	 * @return this.universe.index(this.tuple(arity, tupleIndex).atoms[i])
 	 */
-	int project(int tupleIndex, int arity, int column) {
+	int project(long tupleIndex, int arity, int column) {
 		if (column < 0 || column >= arity) throw new IndexOutOfBoundsException(column+"");
-        return (tupleIndex / ((int) Math.pow(base, arity-1-column))) % base;
+        return (int) ((tupleIndex / capacity(arity-1-column)) % base);
 	}
 	
 	/**
@@ -291,8 +306,9 @@ public final class TupleFactory {
 	 * @invariant index = sum({i: [0..arity) | TupleFactory.this.universe.index(atoms[i]) * TupleFactory.this.base^(arity - 1 - i))
 	 * @author Emina Torlak
 	 */
-	private final class IntTuple extends Tuple {
-		private final int arity, index;
+	private final class IndexedTuple extends Tuple {
+		private final int arity;
+		private final long index;
 		
 		/**  
 	     * Constructs a tuple with the specified arity and index, whose atoms
@@ -302,9 +318,8 @@ public final class TupleFactory {
 	     *          this.index' = index 
 	     * @throws IllegalArgumentException  arity < 1 || index < 0 || index >= TupleFactory.this.base^arity
 	     */
-	    IntTuple(final int arity, final int index) {
-	    	checkCapacity(arity);
-	        if (arity < 1 || index < 0 || index >= Math.pow(base, arity)) {
+	    IndexedTuple(final int arity, final long index) {
+	        if (arity < 1 || index < 0 || index >= capacity(arity)) {
 	            throw new IllegalArgumentException("arity < 1 || index < 0 || index >= universe.size^arity");
 	        }
 	        this.arity = arity;
@@ -320,35 +335,13 @@ public final class TupleFactory {
 	     * @throws NullPointerException  atoms = null
 	     * @throws IllegalArgumentException   some a: atoms[int] | a !in universe.atoms[int]
 	     */
-	    IntTuple(final Object... atoms) {
+	    IndexedTuple(final Object... atoms) {
 	        this.arity = atoms.length;
-	        checkCapacity(arity);
-	        int tempIndex = 0, multiplier = 1;
-	        for (int i = arity - 1; i >= 0; i--) { 
-	            tempIndex += universe.index(atoms[i]) * multiplier;
-	            multiplier *= base;
-	        }
+	        capacity(arity);
+	        long tempIndex = 0;
+	        for (Object atom : atoms)
+	            tempIndex = tempIndex * base + universe.index(atom);
 	        this.index = tempIndex;
-	        assert this.index >= 0;
-	    }
-	    
-	    /**
-		 * Constructs a tuple with the specified arity, with the specified atom
-		 * at each position.  
-		 * @ensures this.arity' = arity && this.atoms = [0..arity)->atom 
-		 * @throws NullPointerException  atom = null
-	     * @throws IllegalArgumentException  arity < 1 || atom !in this.universe.atoms[int]
-	     */
-	    @SuppressWarnings("unused")
-		IntTuple(final int arity, final Object atom) {
-	    	checkCapacity(arity);
-	    	if (arity < 1) throw new IllegalArgumentException("arity < 1");
-	    	this.arity = arity;
-	    	int tempIndex = 1;
-			for (int i = 0; i < arity; i++) {
-				tempIndex = tempIndex*base + 1;
-			}
-			this.index = universe.index(atom) * tempIndex;
 	        assert this.index >= 0;
 	    }
 	    
@@ -359,7 +352,10 @@ public final class TupleFactory {
 	    public int arity() { return arity; }
 	    
 	    /** {@inheritDoc} */
-	    public int index() { return index; }
+	    public int index() { return Math.toIntExact(index); }
+
+	    @Override
+	    public long longIndex() { return index; }
 	    
 	    /** {@inheritDoc} */
 	    public Object atom(int i) {
@@ -369,14 +365,13 @@ public final class TupleFactory {
 	    /** {@inheritDoc} */
 	   public int atomIndex(int i) {
 		   return project(index,arity,i);
-//	        if (i < 0 || i >= arity) throw new IndexOutOfBoundsException("i < 0 || i >= this.arity");
-//	        return (index / ((int) Math.pow(base, arity-1-i))) % base;
 	    }
 	    
 	    /** {@inheritDoc} */
 	    public boolean contains(Object atom) {
-	        for (int remainder = index, atomIndex = universe.index(atom); 
-	                 remainder > 0; remainder = remainder / base) {
+	        final int atomIndex = universe.index(atom);
+	        long remainder = index;
+	        for (int i = 0; i < arity; i++, remainder /= base) {
 	            if (remainder % base == atomIndex) return true;
 	        }
 	        return false;
@@ -385,8 +380,9 @@ public final class TupleFactory {
 	    /** {@inheritDoc} */
 	    public Tuple product(Tuple tuple) {
 	    	if (!universe.equals(tuple.universe())) throw new IllegalArgumentException("tuple.universe != this.universe");
-	        return new IntTuple(arity + tuple.arity(), 
-	        		                index * ((int)Math.pow(base, tuple.arity())) + tuple.index());
+	        int productArity = Math.addExact(arity, tuple.arity());
+	        capacity(productArity);
+	        return new IndexedTuple(productArity, index * capacity(tuple.arity()) + tuple.longIndex());
 	    }
 	}
 	
