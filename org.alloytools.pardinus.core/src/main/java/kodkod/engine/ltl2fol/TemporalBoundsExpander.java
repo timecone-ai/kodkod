@@ -36,6 +36,9 @@ import kodkod.instance.Tuple;
 import kodkod.instance.TupleSet;
 import kodkod.instance.Universe;
 import kodkod.util.ints.IndexedEntry;
+import kodkod.util.ints.IntIterator;
+import kodkod.util.ints.IntSet;
+import kodkod.util.ints.Ints;
 
 /**
  * An extension to the regular Kodkod {@link Bounds bounds} that stores
@@ -428,14 +431,37 @@ public class TemporalBoundsExpander {
 	 * @return the converted tuple set.
 	 */
 	static public TupleSet convertToUniv(TupleSet tset, Universe universe) {
-		TupleSet tupleSet = universe.factory().noneOf(tset.arity());
-		Object[] atoms = new Object[tset.arity()];
-		for (Tuple t : tset) {
-			for (int i = 0; i < atoms.length; i++)
-				atoms[i] = t.atom(i);
-			tupleSet.add(universe.factory().tuple(atoms));
+		int arity = tset.arity();
+		TupleSet result = universe.factory().noneOf(arity);
+		if (tset.universe() == universe) {
+			result.addAll(tset);
+			return result;
 		}
-		return tupleSet;
+		if (tset.isEmpty())
+			return result;
+
+		Universe source = tset.universe();
+		int sourceSize = source.size();
+		int targetSize = universe.size();
+		// Store destination indices plus one so zero marks an atom we haven't looked up.
+		int[] targetIndices = new int[sourceSize];
+		IntSet converted = Ints.bestSet(result.capacity());
+		// Decode each tuple index in the source radix and encode it in the destination radix.
+		for (IntIterator indices = tset.indexView().iterator(); indices.hasNext();) {
+			int sourceIndex = indices.next();
+			int targetIndex = 0;
+			int place = 1;
+			for (int column = 0; column < arity; column++) {
+				int atomIndex = sourceIndex % sourceSize;
+				if (targetIndices[atomIndex] == 0)
+					targetIndices[atomIndex] = universe.index(source.atom(atomIndex)) + 1;
+				targetIndex += (targetIndices[atomIndex] - 1) * place;
+				sourceIndex /= sourceSize;
+				place *= targetSize;
+			}
+			converted.add(targetIndex);
+		}
+		return universe.factory().setOf(arity, converted);
 	}
 
 }
