@@ -429,13 +429,11 @@ public class TemporalBoundsExpander {
 	 */
 	static public TupleSet convertToUniv(TupleSet tset, Universe universe) {
 		TupleSet tupleSet = universe.factory().noneOf(tset.arity());
-		Iterator<Tuple> itr = tset.iterator();
-		while (itr.hasNext()) {
-			Tuple t = itr.next();
-			List<Object> l = new ArrayList<Object>();
-			for (int i = 0; i < t.arity(); i++)
-				l.add(t.atom(i));
-			tupleSet.add(universe.factory().tuple(l));
+		Object[] atoms = new Object[tset.arity()];
+		for (Tuple t : tset) {
+			for (int i = 0; i < atoms.length; i++)
+				atoms[i] = t.atom(i);
+			tupleSet.add(universe.factory().tuple(atoms));
 		}
 		return tupleSet;
 	}

@@ -1,0 +1,5 @@
+tasks.named('test', Test) {
+    // Gradle's JUnit scanner also selects these two nested example helpers.
+    exclude 'kodkod/examples/csp/Graph$Format.class',
+            'kodkod/examples/sudoku/Sudoku$SudokuCoreExtractor.class'
+}

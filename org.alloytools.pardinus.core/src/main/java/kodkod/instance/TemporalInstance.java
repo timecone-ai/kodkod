@@ -122,11 +122,12 @@ public class TemporalInstance extends Instance {
 				}
 			} else {
 				TupleSet ts = u.factory().noneOf(r.arity());
+				// TupleFactory computes the tuple index immediately without retaining the atoms.
+				Object[] atoms = new Object[r.arity()];
 				for (Tuple t : instances.get(0).tuples(r)) {
-					List<Object> lt = new ArrayList<Object>();
-					for (int j = 0; j < t.arity(); j++)
-						lt.add(t.atom(j));
-					ts.add(u.factory().tuple(lt));
+					for (int j = 0; j < atoms.length; j++)
+						atoms[j] = t.atom(j);
+					ts.add(u.factory().tuple(atoms));
 				}
 				instance.put(r, ts);
 			}
@@ -205,14 +206,7 @@ public class TemporalInstance extends Instance {
 			Instance inst = new Instance(static_universe);
 
 			for (Relation r : extbounds.relations()) {
-				TupleSet ts = static_universe.factory().noneOf(r.arity());
-				for (Tuple t : eval.evaluate(r, i)) {
-					List<Object> lt = new ArrayList<Object>();
-					for (int j = 0; j < t.arity(); j++)
-						lt.add(t.atom(j));
-					ts.add(static_universe.factory().tuple(lt));
-				}
-				inst.add(r, ts);
+				inst.add(r, TemporalBoundsExpander.convertToUniv(eval.evaluate(r, i), static_universe));
 			}
 
 			for (IndexedEntry<TupleSet> entry : extbounds.intBounds()) {

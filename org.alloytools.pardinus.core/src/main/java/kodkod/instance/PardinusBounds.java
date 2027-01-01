@@ -839,8 +839,12 @@ public class PardinusBounds extends Bounds {
 				return constrs;
 			}
 			
-			TupleSet low_low = resolveLower(lowerSymbBound(rel));
-			TupleSet upp_upp = resolveUpper(upperSymbBound(rel));
+			Expression lower = lowerSymbBound(rel);
+			Expression upper = upperSymbBound(rel);
+			Evaluator lowerEvaluator = boundEvaluator(lowers, uppers);
+			TupleSet low_low = lowerEvaluator.evaluate(lower, 0);
+			Evaluator upperEvaluator = boundEvaluator(uppers, lowers);
+			TupleSet upp_upp = upperEvaluator.evaluate(upper, 0);
 			
 			if (!upp_upp.containsAll(low_low))
 				throw new IllegalArgumentException("Resolved lower larger than resolver upper.");
@@ -856,8 +860,18 @@ public class PardinusBounds extends Bounds {
 			bound(rel, low_low, upp_upp);
 			reporter.debug("resolved "+rel+" from ["+pre1+","+pre2+"] into ["+low_low+","+upp_upp+"]");
 			
-			TupleSet low_upp = resolveUpper(lowerSymbBound(rel));
-			TupleSet upp_low = resolveLower(upperSymbBound(rel));
+			// Reuse the snapshots only if neither rewritten expression can see
+			// the updated relation, its complement, or their temporal expansions.
+			RelationCollector collector = new RelationCollector(new HashSet<Node>());
+			if (readsUpdatedBound(lower.accept(collector), rel)
+					|| readsUpdatedBound(upper.accept(collector), rel)) {
+				lowerEvaluator = null;
+				upperEvaluator = boundEvaluator(uppers, lowers);
+			}
+			TupleSet low_upp = upperEvaluator.evaluate(lower, 0);
+			if (lowerEvaluator == null)
+				lowerEvaluator = boundEvaluator(lowers, uppers);
+			TupleSet upp_low = lowerEvaluator.evaluate(upper, 0);
 
 			// resolved bounds not exact, create additional constraints
 			Formula constr = null;
@@ -885,48 +899,27 @@ public class PardinusBounds extends Bounds {
 			return constrs;
 		}
 		
-		/**
-		 * Given the current constant bounds, resolves the lower symbolic bounds of a
-		 * relation. Assumes every dependency is already resolved. Relations under
-		 * differences are assumed to have been converted into their complement. Must
-		 * create eval each time since new bounds are added at each resolution step.
-		 * 
-		 * @param bound
-		 *            the bound to be resolved.
-		 * @return the corresponding tuple set.
-		 */
-		private TupleSet resolveLower(Expression bound) {
-			Map<Relation,TupleSet> us = new HashMap<Relation, TupleSet>();
-			us.putAll(lowers);
-			for (Relation r : symbolic.compls.keySet())
-				us.put(compls.get(r), uppers.get(r));
-			us.putAll(dereif);
-			Instance i = new Instance(universe(), us, intBounds());
-			TemporalInstance ti = new TemporalInstance(Arrays.asList(i), 0, 1);
-			Evaluator eval = new Evaluator(ti);
-			return eval.evaluate(bound,0);
+		private boolean readsUpdatedBound(Set<Relation> reads, Relation rel) {
+			Relation complement = compls.get(rel);
+			Relation expansion = rel.getExpansion();
+			Relation complementExpansion = complement == null ? null : complement.getExpansion();
+			for (Relation read : reads) {
+				Relation evaluated = read.isVariable() ? read.getExpansion() : read;
+				if (evaluated == rel || evaluated == complement
+						|| evaluated == expansion || evaluated == complementExpansion)
+					return true;
+			}
+			return false;
 		}
 
-		/**
-		 * Given the current constant bounds, resolves the upper symbolic bounds of a
-		 * relation. Assumes every dependency is already resolved. Relations under
-		 * differences are assumed to have been converted into their complement. Must
-		 * create eval each time since new bounds are added at each resolution step.
-		 * 
-		 * @param bound
-		 *            the bound to be resolved.
-		 * @return the corresponding tuple set.
-		 */
-		private TupleSet resolveUpper(Expression e) {
-			Map<Relation,TupleSet> us = new HashMap<Relation, TupleSet>();
-			us.putAll(uppers);
-			for (Relation r : symbolic.compls.keySet())
-				us.put(compls.get(r), lowers.get(r));
-			us.putAll(dereif);
-			Instance i = new Instance(universe(), us, intBounds());
-			TemporalInstance ti = new TemporalInstance(Arrays.asList(i), 0, 1);
-			Evaluator eval = new Evaluator(ti);
-			return eval.evaluate(e,0);
+		/** Builds a one-state snapshot, using the opposite bound for complemented relations. */
+		private Evaluator boundEvaluator(Map<Relation, TupleSet> bounds, Map<Relation, TupleSet> opposite) {
+			Map<Relation, TupleSet> tuples = new HashMap<Relation, TupleSet>(bounds);
+			for (Map.Entry<Relation, Relation> entry : compls.entrySet())
+				tuples.put(entry.getValue(), opposite.get(entry.getKey()));
+			tuples.putAll(dereif);
+			Instance state = new Instance(universe(), tuples, intBounds());
+			return new Evaluator(new TemporalInstance(Arrays.asList(state), 0, 1));
 		}
 
 		/**
