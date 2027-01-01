@@ -241,6 +241,9 @@ public final class A4Solution {
     /** The Kodkod Bounds object. */
     private PardinusBounds                    bounds;
 
+    /** Resolved copy reused by approximations during simplification. */
+    private PardinusBounds                    resolvedApproximationBounds;
+
     /**
      * The list of Kodkod formulas; can be empty if unknown; once a solution is
      * solved we must not modify this anymore
@@ -831,10 +834,13 @@ public final class A4Solution {
      * given expression.
      */
     TupleSet approximate(Expression expression) {
-        PardinusBounds b = bounds.clone();
-        b.resolve(new AbstractReporter() {
-        });
-        return factory.setOf(expression.arity(), Translator.approximate(expression, b, solver.options()).denseIndices());
+        if (resolvedApproximationBounds == null) {
+            PardinusBounds resolved = bounds.clone();
+            resolved.resolve(new AbstractReporter() {
+            });
+            resolvedApproximationBounds = resolved;
+        }
+        return factory.setOf(expression.arity(), Translator.approximate(expression, resolvedApproximationBounds, solver.options()).denseIndices());
     }
 
     /**
@@ -883,6 +889,7 @@ public final class A4Solution {
         TupleSet oldU = bounds.upperBound(relation);
         if (oldU.containsAll(upperBound) && upperBound.containsAll(lowerBound) && lowerBound.containsAll(oldL)) {
             bounds.bound(relation, lowerBound, upperBound);
+            resolvedApproximationBounds = null;
         } else {
             throw new ErrorAPI("Inconsistent bounds shrinking on relation: " + relation);
         }
@@ -1563,8 +1570,14 @@ public final class A4Solution {
         final A4Options opt = originalOptions;
         long time = System.currentTimeMillis();
         rep.debug("Simplifying the bounds...\n");
-        if (opt.inferPartialInstance && simp != null && formulas.size() > 0 && !simp.simplify(rep, this, formulas))
-            addFormula(Formula.FALSE, Pos.UNKNOWN);
+        if (opt.inferPartialInstance && simp != null && !formulas.isEmpty()) {
+            try {
+                if (!simp.simplify(rep, this, formulas))
+                    addFormula(Formula.FALSE, Pos.UNKNOWN);
+            } finally {
+                resolvedApproximationBounds = null;
+            }
+        }
         rep.translate(opt.solver.id(), bitwidth, maxseq, mintrace, maxtrace, solver.options().skolemDepth(), solver.options().symmetryBreaking(), A4Preferences.Decompose.values()[opt.decompose_mode].toString());
         fgoal = Formula.and(formulas);
         rep.debug("Generating the solution...\n");
